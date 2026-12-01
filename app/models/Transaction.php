@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__ . '/itemMatch.php';
 
 /**
  * ByteBack [M4] Transaction model. Prepared statements only.
@@ -149,6 +150,7 @@ function transaction_record_return(int $claimId, int $adminId, ?string $remarks 
         ]);
 
         $transactionId = (int) $pdo->lastInsertId();
+        item_match_sync_lost_status($itemId, ITEM_STATUS_RETURNED);
         $pdo->commit();
 
         return $transactionId;

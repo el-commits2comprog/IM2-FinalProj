@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/itemMatch.php';
 /**
  * Claims table. Prepared statements only.
  */
@@ -128,9 +129,15 @@ function claim_process(
         'claim_id' => $claimId,
         'admin_id' => $adminId,
         'decision' => $decision,
-        'remarks' => $remarks,
+        'remarks'  => $remarks,
     ]);
 
     // Clear the stored procedure result set.
     $stmt->closeCursor();
+
+    // If the Found item is now Claimed, mark the matching Lost report too.
+    $claim = claim_find($claimId);
+    if ($claim !== null && ($claim['item_status'] ?? '') === ITEM_STATUS_CLAIMED) {
+        item_match_sync_lost_status((int)$claim['item_id'], ITEM_STATUS_CLAIMED);
+    }
 }

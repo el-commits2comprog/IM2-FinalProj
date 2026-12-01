@@ -435,3 +435,62 @@ function item_match_all(?bool $confirmed = null): array
 
     return $stmt->fetchAll();
 }
+
+/**
+ * When a Found item becomes Claimed/Returned, mark the Lost report it was
+ * matched to with the same status so it leaves the feed.
+ * Uses the confirmed match first; otherwise falls back to the claimant's
+ * newest Approved/Claimed Lost report in the same category.
+ */
+function item_match_sync_lost_status(int $foundItemId, string $status): void
+{
+    if ($status !== ITEM_STATUS_CLAIMED && $status !== ITEM_STATUS_RETURNED) {
+        return;
+    }
+
+    $pdo = db();
+
+    // 1) Confirmed match row.
+    $stmt = $pdo->prepare(
+        "SELECT li.item_id
+         FROM matches m
+         JOIN items li ON li.item_id = m.lost_item_id
+         WHERE m.found_item_id = :fid
+           AND m.is_confirmed = 1
+           AND li.item_type = 'Lost'
+           AND li.status IN ('Approved', 'Claimed')
+         LIMIT 1"
+    );
+    $stmt->execute(['fid' => $foundItemId]);
+    $lostId = $stmt->fetchColumn();
+
+    // 2) Fallback: claimant's newest matching Lost report (same rule the feed used).
+    if ($lostId === false) {
+        $stmt = $pdo->prepare(
+            "SELECT li.item_id
+             FROM claims cl
+             JOIN items fi ON fi.item_id = cl.item_id
+             JOIN items li ON li.user_id = cl.claimant_id
+                          AND li.category_id = fi.category_id
+                          AND li.item_type = 'Lost'
+                          AND li.status IN ('Approved', 'Claimed')
+                          AND li.created_at <= cl.created_at
+             WHERE cl.item_id = :fid
+               AND cl.status = 'Approved'
+             ORDER BY li.created_at DESC
+             LIMIT 1"
+        );
+        $stmt->execute(['fid' => $foundItemId]);
+        $lostId = $stmt->fetchColumn();
+    }
+
+    if ($lostId === false) {
+        return;
+    }
+
+    $upd = $pdo->prepare(
+        "UPDATE items SET status = :status
+         WHERE item_id = :id AND item_type = 'Lost'"
+    );
+    $upd->execute(['status' => $status, 'id' => (int)$lostId]);
+}
